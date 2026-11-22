@@ -31,11 +31,70 @@ const createOwner = () =>
     body: JSON.stringify({ localId: OWNER_UID, email: 'owner@example.com', password: 'supplies-login' }),
   }).then((response) => assert.equal(response.status, 200));
 
+
+const ADMIN = { Authorization: 'Bearer owner' };
+const FS = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/${DATABASE}/documents`;
+const readTopic = async (id) => {
+  const response = await fetch(`${FS}/topics/${id}`, { headers: ADMIN });
+  return response.status === 200 ? response.json() : null;
+};
+const sceneOf = async (id) => {
+  const scene = (await readTopic(id))?.fields?.scene?.stringValue;
+  return scene ? JSON.parse(scene).elements : null;
+};
+const topicIdByTitle = async (title) => {
+  const { documents = [] } = await (await fetch(`${FS}/topics?pageSize=200`, { headers: ADMIN })).json();
+  return documents.find((d) => d.fields.title?.stringValue === title)?.name.split('/').pop() ?? null;
+};
+const versionsOf = async (id) => {
+  const { documents = [] } = await (await fetch(`${FS}/topics/${id}/versions?pageSize=200`, { headers: ADMIN })).json();
+  return documents;
+};
+async function waitFor(check, label, timeout = 15000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeout) {
+    const value = await check();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`시간 초과: ${label}`);
+}
+
 const browser = await chromium.launch();
-const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SCALE });
+const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: SCALE });
 const page = await context.newPage();
 page.on('dialog', (dialog) => dialog.accept());
 page.on('pageerror', (error) => console.error('page error:', error.message));
+
+
+const canvas = () => page.locator('canvas.excalidraw__canvas.interactive');
+// 캔버스가 뜬 뒤 불러온 그림을 기준으로 잡을 때까지 잠깐 기다린다
+const waitCanvas = async () => {
+  await canvas().waitFor();
+  await page.waitForTimeout(800);
+};
+const waitHome = async () => {
+  await page.locator('.crumb-here', { hasText: '홈' }).waitFor();
+  await waitCanvas();
+};
+// 엑셀은 표와 함께 표를 찍은 그림도 클립보드에 넣는다
+const pasteWithImage = (data) =>
+  page.evaluate(async (entries) => {
+    const canvasEl = document.createElement('canvas');
+    canvasEl.width = 40;
+    canvasEl.height = 20;
+    const blob = await new Promise((resolve) => canvasEl.toBlob(resolve, 'image/png'));
+    const dt = new DataTransfer();
+    for (const [type, value] of Object.entries(entries)) dt.setData(type, value);
+    dt.items.add(new File([blob], 'cells.png', { type: 'image/png' }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, data);
+const paste = (data) =>
+  page.evaluate((entries) => {
+    const dt = new DataTransfer();
+    for (const [type, value] of Object.entries(entries)) dt.setData(type, value);
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, data);
 
 const cdp = await context.newCDPSession(page);
 await cdp.send('WebAuthn.enable');
@@ -85,84 +144,221 @@ await shot('02-recovery-codes');
 assert.ok(await page.getByRole('button', { name: '계속' }).isDisabled());
 await page.getByLabel('안전한 곳에 저장했습니다').check();
 await page.getByRole('button', { name: '계속' }).click();
-await page.getByText('아직 토픽이 없습니다').waitFor();
+await waitHome();
 step('패스키 등록 → 복구 코드 10개 발급 → 로그인');
 
-// 토픽 만들고 편집
-await page.getByRole('button', { name: '새 토픽' }).click();
-await page.getByLabel('제목').fill('오사카 여행');
-await page.getByLabel(/^내용/).fill('## 1일차\n\n- 간사이 공항 도착\n- 도톤보리');
-await page.getByRole('button', { name: '링크 추가' }).click();
-await page.getByLabel('링크 이름').fill('준비물 앱');
-await page.getByLabel('링크 주소').fill('example.com/supplies');
-await shot('03-editor');
-await page.getByRole('button', { name: '저장' }).click();
-await page.getByRole('heading', { name: '오사카 여행', level: 1 }).waitFor();
-await page.getByRole('heading', { name: '1일차' }).waitFor();
-assert.equal(await page.getByRole('link', { name: /준비물 앱/ }).getAttribute('href'), 'https://example.com/supplies');
-step('토픽 생성·편집, 마크다운과 링크 표시');
+// ---------- 캔버스 ----------
 
-// 다시 편집 → 이력 → 복원
-await page.getByRole('button', { name: '편집' }).click();
-await page.getByLabel(/^내용/).fill('전부 지워버린 내용');
-await page.getByRole('button', { name: '저장' }).click();
-await page.getByText('전부 지워버린 내용').waitFor();
-await page.getByRole('button', { name: '변경 이력' }).click();
+await waitFor(async () => (await readTopic('home')) !== null, '홈 보드 문서');
+await page.waitForTimeout(1500);
+assert.equal((await readTopic('home')).fields.sceneRev?.stringValue ?? null, null);
+await shot('03-home-empty');
+step('첫 화면은 캔버스이고, 열기만 해서는 저장하지 않는다');
+
+// 홈에서 토픽 만들기 → 토픽 도형이 그림에 들어간다
+await page.getByRole('button', { name: '+ 토픽' }).click();
+await page.getByLabel('새 토픽 이름').fill('오사카 여행');
+await page.getByRole('button', { name: '만들기' }).click();
+const osakaId = await waitFor(() => topicIdByTitle('오사카 여행'), '토픽 문서');
+const homeScene = await waitFor(async () => {
+  const elements = await sceneOf('home');
+  return elements?.some((e) => e.link === `/t/${osakaId}`) ? elements : null;
+}, '홈 그림에 토픽 도형 저장');
+assert.ok(homeScene.some((e) => e.type === 'text' && e.text === '오사카 여행'));
+step('토픽을 만들면 홈 캔버스에 링크 달린 토픽 도형이 생긴다');
+
+// 선택된 토픽 도형 위에 마우스를 올리면 링크가 뜨고, 그 링크로 들어간다 (앱 안에서 이동)
+const homeBox = await canvas().boundingBox();
+// 가운데는 글자가 있으니 도형의 빈 곳(왼쪽 아래)에 올린다
+await page.mouse.move(homeBox.x + homeBox.width / 2 - 100, homeBox.y + homeBox.height / 2 + 45);
+await page.mouse.move(homeBox.x + homeBox.width / 2 - 105, homeBox.y + homeBox.height / 2 + 50);
+await page.locator('.excalidraw-hyperlinkContainer-link').click();
+await page.waitForURL(`**/t/${osakaId}`);
+await waitCanvas();
+await page.locator('.crumb-title', { hasText: '오사카 여행' }).waitFor();
+step('토픽 도형의 링크를 누르면 그 토픽의 캔버스로 들어간다');
+
+// 사각형 그리기
+const box = await canvas().boundingBox();
+const cx = box.x + box.width / 2;
+const cy = box.y + box.height / 2;
+await page.mouse.click(cx + 300, cy + 200);
+await page.keyboard.press('r');
+await page.mouse.move(cx - 250, cy - 150);
+await page.mouse.down();
+await page.mouse.move(cx - 100, cy - 60, { steps: 6 });
+await page.mouse.up();
+await waitFor(async () => (await sceneOf(osakaId))?.some((e) => e.type === 'rectangle'), '사각형 저장');
+await page.keyboard.press('Escape');
+step('도형을 그리면 자동 저장된다');
+
+// 표 붙여넣기
+await page.mouse.move(cx + 150, cy - 120);
+await pasteWithImage({
+  'text/html': '<table><tr><td>날짜</td><td>장소</td></tr><tr><td>1일차</td><td>도톤보리<br>신사이바시</td></tr></table>',
+  'text/plain': '날짜\t장소\n1일차\t도톤보리',
+});
+const tableScene = await waitFor(async () => {
+  const elements = await sceneOf(osakaId);
+  const cells = elements?.filter((e) => e.type === 'rectangle' && e.groupIds.length === 1) ?? [];
+  return cells.length === 4 ? elements : null;
+}, '표 저장');
+const cells = tableScene.filter((e) => e.type === 'rectangle' && e.groupIds.length === 1);
+assert.equal(new Set(cells.map((e) => e.groupIds[0])).size, 1);
+assert.ok(tableScene.some((e) => e.type === 'text' && e.text.replace(/\n/g, ' ').includes('도톤보리')));
+assert.ok(!tableScene.some((e) => e.type === 'image'));
+step('복사한 표(그림이 같이 들어 있어도)를 붙여넣으면 한 묶음의 벡터 표가 된다');
+
+// 링크와 유튜브 붙여넣기
+await page.mouse.move(cx - 200, cy + 120);
+await paste({ 'text/plain': 'example.com/supplies' });
+await page.mouse.move(cx + 200, cy + 150);
+await paste({ 'text/plain': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
+await page.mouse.move(cx - 300, cy + 250);
+await paste({ 'text/plain': 'https://calendar.google.com/calendar/u/0/r' });
+await page.locator('.Toast').getByText(/캘린더 일반 주소/).waitFor();
+const linkScene = await waitFor(async () => {
+  const elements = await sceneOf(osakaId);
+  const ok =
+    elements?.some((e) => e.type === 'rectangle' && e.link === 'https://example.com/supplies') &&
+    elements.some((e) => e.type === 'embeddable' && e.link.includes('youtube.com')) &&
+    elements.some((e) => e.type === 'rectangle' && e.link?.startsWith('https://calendar.google.com/calendar/u/0'));
+  return ok ? elements : null;
+}, '링크 카드와 유튜브 저장');
+void linkScene;
+step('주소를 붙여넣으면 유튜브는 화면으로, 나머지는 링크 카드로 들어간다');
+
+// 내 캘린더
+await page.getByRole('button', { name: '캘린더' }).click();
+await waitFor(async () => {
+  const elements = await sceneOf(osakaId);
+  return elements?.some(
+    (e) => e.type === 'embeddable' && e.link.startsWith('https://calendar.google.com/calendar/embed?src=owner%40example.com'),
+  );
+}, '캘린더 저장');
+step('"캘린더" 버튼은 로그인 계정의 구글 캘린더를 띄운다');
+
+// 사진 붙여넣기 → 사진은 따로 저장된다 (캔버스를 한 번 눌러 초점을 둔 뒤)
+await page.mouse.click(cx + 320, cy - 220);
+await page.mouse.move(cx + 322, cy - 218);
+await page.evaluate(async () => {
+  const canvasEl = document.createElement('canvas');
+  canvasEl.width = 120;
+  canvasEl.height = 80;
+  const ctx = canvasEl.getContext('2d');
+  ctx.fillStyle = '#e8590c';
+  ctx.fillRect(0, 0, 120, 80);
+  const blob = await new Promise((resolve) => canvasEl.toBlob(resolve, 'image/png'));
+  const dt = new DataTransfer();
+  dt.items.add(new File([blob], 'photo.png', { type: 'image/png' }));
+  document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+});
+const fileId = await waitFor(async () => (await sceneOf(osakaId))?.find((e) => e.type === 'image' && e.fileId)?.fileId, '사진 요소 저장');
+await waitFor(async () => (await fetch(`${FS}/topics/${osakaId}/files/${fileId}`, { headers: ADMIN })).status === 200, '사진 파일 저장');
+step('사진을 붙여넣으면 그림과 따로 저장된다');
+
+// 휠: 확대 / 이동
+const zoomText = () => page.locator('.reset-zoom-button').innerText();
+await page.keyboard.press('Escape');
+const before = parseInt(await zoomText(), 10);
+await page.mouse.move(cx + 380, cy + 300);
+await page.mouse.wheel(0, -400);
+await waitFor(async () => parseInt(await zoomText(), 10) > before, '휠로 확대');
+await page.getByRole('button', { name: '휠: 확대' }).click();
+const zoomed = parseInt(await zoomText(), 10);
+await page.mouse.move(cx + 380, cy + 300);
+await page.mouse.wheel(0, -400);
+await page.waitForTimeout(300);
+assert.equal(parseInt(await zoomText(), 10), zoomed);
+await page.getByRole('button', { name: '휠: 이동' }).click();
+await page.locator('.reset-zoom-button').click();
+step('휠은 기본으로 확대, 버튼으로 이동으로 바꿀 수 있다');
+
+// 새로고침해도 그대로, 열기만 해서는 저장하지 않는다
+await page.waitForTimeout(1200);
+const revBefore = (await readTopic(osakaId)).fields.sceneRev.stringValue;
+await page.reload();
+await waitCanvas();
+await page.waitForTimeout(1500);
+assert.equal((await readTopic(osakaId)).fields.sceneRev.stringValue, revBefore);
+await shot('04-topic-canvas');
+step('다시 열어도 그림이 그대로이고, 저장이 일어나지 않는다');
+
+// 보기 모드
+await page.getByRole('button', { name: '보기', exact: true }).click();
+await page.locator('.App-toolbar').waitFor({ state: 'detached' });
+await page.waitForTimeout(800);
+assert.notEqual(await zoomText(), '100%');
+await shot('05-view-mode');
+await page.getByRole('button', { name: '편집', exact: true }).click();
+await page.locator('.App-toolbar').waitFor();
+step('보기 모드는 도구 없이 전체를 보여준다');
+
+// 이름 바꾸기
+await page.locator('.crumb-title').click();
+await page.getByLabel('토픽 이름').fill('오사카 3박');
+await page.keyboard.press('Enter');
+await page.locator('.crumb-title', { hasText: '오사카 3박' }).waitFor();
+step('토픽 이름 바꾸기');
+
+// 이력 → 처음 상태로 복원
+await page.getByRole('button', { name: '이력' }).click();
 await page.locator('.history-entry').first().waitFor();
-assert.equal(await page.locator('.history-entry').count(), 2);
+const versionCount = (await versionsOf(osakaId)).length;
+assert.ok(versionCount >= 2, `이력 ${versionCount}개`);
+await page.locator('.history-entry').last().click();
+await page.getByText('빈 그림').waitFor();
 await page.locator('.history-entry').first().click();
-await page.getByText('버전 미리보기').waitFor();
-await shot('04-history');
+await page.locator('.history-svg svg').waitFor();
+await shot('06-history');
+await page.locator('.history-entry').last().click();
 await page.getByRole('button', { name: '이 버전으로 복원' }).click();
-await page.locator('article > .markdown').getByText('도톤보리').waitFor();
+await waitFor(async () => (await readTopic(osakaId)).fields.scene?.nullValue === null, '빈 그림으로 복원');
 await page.locator('.history-current').getByText(/복원/).waitFor();
-assert.equal(await page.locator('.history-entry').count(), 3);
-step('변경 이력에서 이전 버전으로 복원');
+assert.equal((await versionsOf(osakaId)).length, versionCount + 1);
+await page.getByRole('button', { name: '닫기' }).click();
+step('이력 미리보기와 복원 (복원 직전 상태도 이력에 남는다)');
 
-// 하위 토픽과 순서
-const topicUrl = page.url();
-for (const title of ['맛집', '교통']) {
-  await page.goto(topicUrl);
-  await page.getByRole('button', { name: '하위 토픽 추가' }).click();
-  await page.getByLabel('제목').fill(title);
-  await page.getByRole('button', { name: '저장' }).click();
-  await page.getByRole('heading', { name: title, level: 1 }).waitFor();
-}
-await page.getByRole('link', { name: '오사카 여행' }).click();
-const titles = () => page.locator('.topic-item-title').allTextContents();
-await page.locator('.topic-item').nth(1).waitFor();
-assert.deepEqual(await titles(), ['맛집', '교통']);
-await page.locator('.topic-item').nth(1).getByRole('button', { name: '위로' }).click();
-await page.waitForFunction(() => document.querySelector('.topic-item-title')?.textContent === '교통');
-assert.deepEqual(await titles(), ['교통', '맛집']);
-await shot('05-topic');
-step('하위 토픽 추가, 경로 표시, 순서 바꾸기');
-
-// 휴지통
-await page.getByRole('link', { name: /맛집/ }).click();
+// 하위 토픽, 목록, 휴지통
+await page.getByRole('button', { name: '+ 토픽' }).click();
+await page.getByLabel('새 토픽 이름').fill('맛집');
+await page.getByRole('button', { name: '만들기' }).click();
+const foodId = await waitFor(() => topicIdByTitle('맛집'), '하위 토픽');
+assert.equal((await readTopic(foodId)).fields.parentId.stringValue, osakaId);
+await page.goto(`${BASE}/topics`);
+await page.locator('.tree .tree').getByRole('link', { name: '맛집' }).waitFor();
+await page.goto(`${BASE}/t/${foodId}`);
+await waitCanvas();
 await page.getByRole('button', { name: '휴지통으로' }).click();
-await page.getByRole('heading', { name: '오사카 여행', level: 1 }).waitFor();
-assert.deepEqual(await titles(), ['교통']);
+await page.waitForURL(`**/t/${osakaId}`);
+await waitFor(async () => (await readTopic(foodId)).fields.deletedAt?.timestampValue, '휴지통 표시 저장');
 await page.goto(`${BASE}/trash`);
 await page.getByText('맛집').waitFor();
 await page.getByRole('button', { name: '되살리기' }).click();
 await page.getByText('휴지통이 비어 있습니다.').waitFor();
-await page.goto(topicUrl);
-await page.locator('.topic-item').nth(1).waitFor();
-assert.deepEqual(await titles(), ['교통', '맛집']);
-step('휴지통으로 보내고 되살리기');
+step('하위 토픽, 모든 토픽 목록, 휴지통으로 보내고 되살리기');
+
+// 폰 화면은 보기 모드로 열린다
+await page.evaluate(() => localStorage.removeItem('upboard:mode'));
+await page.setViewportSize({ width: 390, height: 844 });
+await page.goto(`${BASE}/t/${osakaId}`);
+await waitCanvas();
+assert.equal(await page.getByRole('button', { name: '보기', exact: true }).getAttribute('aria-pressed'), 'true');
+await shot('07-phone');
+await page.setViewportSize({ width: 1280, height: 800 });
+step('폰 크기에서는 보기 모드로 열린다');
 
 // 로그아웃 → 지문 로그인
 await page.goto(`${BASE}/settings`);
 await page.getByText('계정에 동기화됨').or(page.getByText('이 기기 전용')).waitFor();
-await shot('06-settings');
+await shot('09-settings');
 await page.getByRole('button', { name: '로그아웃', exact: true }).click();
 await page.getByRole('button', { name: '지문으로 로그인' }).waitFor();
-await shot('07-login');
+await shot('10-login');
 await page.getByRole('button', { name: '지문으로 로그인' }).click();
 await page.getByRole('heading', { name: '설정' }).waitFor();
 await page.goto(BASE);
-await page.getByText('오사카 여행').waitFor();
+await waitHome();
 await shot('08-home');
 step('로그아웃 후 지문으로 다시 로그인');
 
@@ -195,7 +391,7 @@ await page.getByRole('button', { name: '로그아웃', exact: true }).click();
 await page.getByRole('button', { name: '지문으로 로그인' }).click();
 await page.getByRole('heading', { name: '설정' }).waitFor();
 await page.goto(BASE);
-await page.getByText('오사카 여행').waitFor();
+await waitHome();
 step('새 패스키로 로그인');
 
 // 이미 쓴 복구 코드는 다시 못 쓴다
@@ -256,6 +452,8 @@ assert.equal(await firestore('topics', OWNER_UID, owner), 200);
 assert.equal(await firestore('topics', null), 403);
 assert.equal(await firestore('topics', OWNER_UID), 403);
 assert.equal(await firestore('topics', 'someone-else'), 403);
+assert.equal(await firestore('topics/home/files', OWNER_UID, owner), 200);
+assert.equal(await firestore('topics/home/files', OWNER_UID), 403);
 assert.equal(await firestore('authCredentials', OWNER_UID, owner), 403);
 assert.equal(await firestore('auth/recovery', OWNER_UID, owner), 403);
 step('Firestore 규칙: 패스키로 들어온 세션만 토픽 접근, 인증 데이터는 누구도 직접 접근 불가');

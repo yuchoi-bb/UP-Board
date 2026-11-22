@@ -34,6 +34,12 @@
   box-sizing: border-box;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -200,16 +206,24 @@ legend {
 /* 뼈대 */
 
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  flex-shrink: 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 16px;
-  padding-top: max(12px, env(safe-area-inset-top));
+  gap: 12px;
+  padding: 8px 16px;
+  padding-top: max(8px, env(safe-area-inset-top));
   background: var(--bg);
   border-bottom: 1px solid var(--border);
+}
+
+.topbar-nav {
+  display: flex;
+  gap: 16px;
+}
+
+.topbar-nav a {
+  text-decoration: none;
 }
 
 .brand {
@@ -220,8 +234,23 @@ legend {
   text-decoration: none;
 }
 
-.topbar-link {
-  text-decoration: none;
+.shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .page {
@@ -233,7 +262,6 @@ legend {
   gap: 16px;
 }
 
-.page > article,
 .page section {
   display: flex;
   flex-direction: column;
@@ -383,178 +411,151 @@ legend {
   text-overflow: ellipsis;
 }
 
-.reorder {
-  display: flex;
-  gap: 4px;
-}
+/* 토픽 캔버스 */
 
-.reorder button {
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0;
-  border-color: transparent;
-  background: none;
-  color: var(--muted);
-}
-
-/* 토픽 본문 */
-
-.link-cards {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 8px;
-}
-
-.link-cards a {
+.topic-page {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--accent-soft);
+}
+
+.topic-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  font-size: 0.95rem;
+}
+
+.crumbs a {
   text-decoration: none;
 }
 
-.link-label {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.link-host {
-  color: var(--muted);
-  font-size: 0.8rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.markdown {
-  overflow-wrap: anywhere;
-}
-
-.markdown > :first-child {
-  margin-top: 0;
-}
-
-.markdown > :last-child {
-  margin-bottom: 0;
-}
-
-.markdown p,
-.markdown ul,
-.markdown ol,
-.markdown blockquote,
-.markdown pre,
-.markdown table {
-  margin: 0 0 12px;
-}
-
-.markdown h1,
-.markdown h2,
-.markdown h3,
-.markdown h4 {
-  margin: 20px 0 8px;
-}
-
-.markdown h1 {
-  font-size: 1.35rem;
-}
-
-.markdown h2 {
-  font-size: 1.2rem;
-}
-
-.markdown h3 {
-  font-size: 1.05rem;
-}
-
-.markdown ul,
-.markdown ol {
-  padding-left: 22px;
-}
-
-.markdown blockquote {
-  padding-left: 12px;
-  border-left: 3px solid var(--border);
+.crumb-sep {
+  margin: 0 6px;
   color: var(--muted);
 }
 
-.markdown code {
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--accent-soft);
-  font-size: 0.9em;
+.crumb-here,
+.crumb-title {
+  font-weight: 700;
 }
 
-.markdown pre {
-  padding: 12px;
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  overflow-x: auto;
-}
-
-.markdown pre code {
-  padding: 0;
+.crumb-title {
+  min-height: 32px;
+  padding: 2px 6px;
+  border-color: transparent;
   background: none;
-}
-
-.markdown table {
-  display: block;
-  overflow-x: auto;
-  border-collapse: collapse;
-}
-
-.markdown th,
-.markdown td {
-  padding: 6px 10px;
-  border: 1px solid var(--border);
+  white-space: normal;
+  overflow-wrap: anywhere;
   text-align: left;
 }
 
-.markdown img {
-  max-width: 100%;
+.crumb-title:hover {
+  border-color: var(--border);
+}
+
+.rename input {
+  min-width: 160px;
+  padding: 4px 8px;
 }
 
 .topic-actions {
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
-/* 편집 */
+.topic-actions > button,
+.segmented button {
+  min-height: 34px;
+  padding: 4px 12px;
+}
 
-.editor {
+.topic-actions > button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.segmented button {
+  border: 0;
+  border-radius: 0;
+}
+
+.segmented button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.topic-page > .notice {
+  margin: 8px 12px 0;
+}
+
+.create-topic {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.create-topic input {
+  flex: 1;
+  min-width: 160px;
+  width: auto;
+}
+
+.board {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.excalidraw-wrap {
+  position: absolute;
+  inset: 0;
+}
+
+.history-panel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 5;
+  width: min(360px, calc(100% - 16px));
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
+  padding: 14px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
 }
-
-.link-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
-  gap: 6px;
-  width: 100%;
-}
-
-@media (max-width: 480px) {
-  .link-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .link-row input {
-    grid-column: 1;
-  }
-
-  .link-row button {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
-}
-
-/* 이력 */
 
 .history-list {
   list-style: none;
@@ -577,6 +578,7 @@ legend {
   border-radius: 10px;
   background: var(--surface);
   text-align: left;
+  white-space: normal;
 }
 
 .history-current {
@@ -595,10 +597,27 @@ legend {
 .history-preview {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px;
+  gap: 10px;
+  padding: 12px;
   border: 1px dashed var(--accent);
   border-radius: var(--radius);
+}
+
+.history-svg svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.tree {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* 설정 */

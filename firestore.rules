@@ -14,6 +14,11 @@ service cloud.firestore {
       match /versions/{versionId} {
         allow read, write: if isOwner();
       }
+
+      // 캔버스에 붙인 사진. 그림(scene)에는 사진 id만 들어 있다.
+      match /files/{fileId} {
+        allow read, write: if isOwner();
+      }
     }
 
     // 인증 관련 컬렉션(패스키, 챌린지, 복구 코드)은 Functions의 Admin SDK로만 접근한다.

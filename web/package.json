@@ -8,13 +8,12 @@
     "build:emulator": "tsc --noEmit && vite build --mode emulator"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
     "@simplewebauthn/browser": "^14.0.0",
     "firebase": "^13.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.18.5",
-    "remark-gfm": "^4.0.1"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

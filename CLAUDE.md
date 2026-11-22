@@ -39,7 +39,14 @@ env -u HTTPS_PROXY -u https_proxy -u GLOBAL_AGENT_HTTPS_PROXY npx firebase emula
   `upboard` 클레임으로 판단한다. 규칙과 API 양쪽에서 이 클레임을 확인해야 한다.
 - 실제 `OWNER_UID`는 `functions/.env.up-wishlist`에만 둔다(커밋하지 않음).
 - `auth/*`, `authCredentials`, `authChallenges`는 클라이언트에 열지 않는다. 규칙에서 전부 막혀 있어야 한다.
-- 토픽의 제목·내용·링크를 바꾸는 코드는 반드시 직전 상태를 `versions`에 남긴다
-  (`web/src/topics.ts`의 `saveTopic`). AI 편집을 추가할 때도 같다.
+- 토픽의 제목·내용·링크·그림을 바꾸는 코드는 반드시 `web/src/topics.ts`의 `saveTopic`을 거친다.
+  직전 상태를 `versions`에 남긴다. 예외는 그림 자동 저장(`saveScene`) 하나로, 10분에 한 번만 남긴다.
+  이름 변경·복원·AI 편집은 매번 남긴다.
+- 토픽 내용은 Excalidraw 그림(`scene`, JSON 문자열)이다. Firestore는 배열 안 배열을 못 담으므로 문자열로 둔다.
+  문서 한도 1MiB 때문에 사진은 `topics/{id}/files/{fileId}`에 따로, 900KB 이하로 줄여서 저장한다.
+- 첫 화면은 `topics/home` 문서의 캔버스다. 목록·경로에는 나오지 않는다.
+- 토픽 도형은 링크 `/t/{id}`가 달린 사각형이다. 도형을 지워도 토픽은 남는다(목록 화면에서 찾을 수 있다).
+- 표 붙여넣기는 Excalidraw보다 먼저 가로챈다(`Board.tsx`). 엑셀은 표와 함께 그림도 클립보드에 넣어서,
+  Excalidraw에 맡기면 표가 그림으로 붙는다.
 - 토픽 삭제는 `deletedAt`만 찍는다. 문서를 실제로 지우는 건 휴지통의 "영구 삭제"뿐이다.
 - Gemini API 키 같은 비밀값은 Functions secret으로만 둔다. 저장소와 브라우저 번들에 넣지 않는다.
