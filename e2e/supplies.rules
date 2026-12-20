@@ -1,0 +1,13 @@
+rules_version = '2';
+// 테스트 전용. 실제 Supplies(기본 데이터베이스) 규칙은 콘솔에서 관리하며 이 저장소에서 배포하지 않는다.
+// UP-Board가 기대하는 최소 조건(본인 할 일과 본인이 멤버인 공유 할 일만 읽고 쓴다)을 흉내 낸다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /shared_items/{id} {
+      allow read, write: if request.auth != null && request.auth.uid in resource.data.members;
+    }
+  }
+}
