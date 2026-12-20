@@ -29,6 +29,8 @@
 | Functions | 코드베이스 `up-board`, 함수 `upboardApi` | 없음 |
 
 배포는 `--only hosting:upboard,functions:up-board,firestore`로 범위를 좁힌다.
+기본 브랜치에 합쳐지면 GitHub Actions(`.github/workflows/deploy.yml`)가 E2E 통과 후 같은 범위로 배포한다.
+GitHub는 Workload Identity로 서비스 계정 `upboard-deploy`에 로그인하며, 실제 `OWNER_UID`는 저장소 Secrets에만 둔다.
 `firebase.json`에는 `up-board` 데이터베이스만 적혀 있으므로 기본 데이터베이스의 규칙은 건드리지 않는다.
 
 ## 토픽

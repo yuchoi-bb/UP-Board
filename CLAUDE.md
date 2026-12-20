@@ -37,7 +37,8 @@ env -u HTTPS_PROXY -u https_proxy -u GLOBAL_AGENT_HTTPS_PROXY npx firebase emula
   Supplies의 규칙·데이터를 덮어쓸 수 있다.
 - 로그인 사용자는 Supplies의 구글 계정(`OWNER_UID`)과 같다. UP-Board 접근 권한은 UID가 아니라
   `upboard` 클레임으로 판단한다. 규칙과 API 양쪽에서 이 클레임을 확인해야 한다.
-- 실제 `OWNER_UID`는 `functions/.env.up-wishlist`에만 둔다(커밋하지 않음).
+- 실제 `OWNER_UID`는 `functions/.env.up-wishlist`(로컬)와 GitHub 저장소 Secrets(자동 배포)에만 둔다(커밋하지 않음).
+- 자동 배포 워크플로(`.github/workflows/deploy.yml`)의 배포 명령은 `npm run deploy`를 그대로 쓴다. 워크플로에서 범위를 따로 넓히지 않는다.
 - `auth/*`, `authCredentials`, `authChallenges`는 클라이언트에 열지 않는다. 규칙에서 전부 막혀 있어야 한다.
 - 토픽의 제목·내용·링크·그림을 바꾸는 코드는 반드시 `web/src/topics.ts`의 `saveTopic`을 거친다.
   직전 상태를 `versions`에 남긴다. 예외는 그림 자동 저장(`saveScene`) 하나로, 10분에 한 번만 남긴다.

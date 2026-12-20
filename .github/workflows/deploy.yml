@@ -1,0 +1,104 @@
+# 기본 브랜치에 합쳐지면 검증(빌드 + 에뮬레이터 E2E) 후 배포한다. Actions 화면에서 직접 돌릴 수도 있다.
+# 준비(한 번): README의 "GitHub Actions 자동 배포" 참고.
+name: 배포
+
+on:
+  push:
+    branches: [ccr-0bcaade8-cunn3h, main]
+  workflow_dispatch:
+
+# 배포가 겹치지 않게 하나씩 돌린다. 진행 중인 배포는 끊지 않는다.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: 빌드와 E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+            web/package-lock.json
+      # Firestore 에뮬레이터에 필요하다
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: 의존성 설치
+        run: |
+          npm ci
+          npm --prefix functions ci
+          npm --prefix web ci
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: 빌드
+        run: |
+          npm --prefix functions run build
+          npm --prefix web run build:emulator
+      - name: 에뮬레이터 띄우기
+        run: |
+          echo "SETUP_CODE=test-setup-code" > functions/.secret.local
+          npx firebase emulators:start --project demo-upboard > emulators.log 2>&1 &
+          for i in $(seq 1 90); do
+            grep -q "All emulators ready" emulators.log && exit 0
+            sleep 2
+          done
+          cat emulators.log
+          exit 1
+      - name: E2E
+        run: npm run test:e2e
+      - name: 에뮬레이터 로그
+        if: failure()
+        run: cat emulators.log
+
+  deploy:
+    name: 배포
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # 구글 클라우드에 키 없이 로그인(Workload Identity)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+            web/package-lock.json
+      - name: 의존성 설치
+        run: |
+          npm ci
+          npm --prefix functions ci
+          npm --prefix web ci
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/860927554139/locations/global/workloadIdentityPools/github/providers/github
+          service_account: upboard-deploy@up-wishlist.iam.gserviceaccount.com
+      # 실제 OWNER_UID는 저장소에 두지 않는다. 저장소 Secrets에서 받아 배포할 때만 파일로 만든다.
+      - name: Functions 설정
+        env:
+          OWNER_UID: ${{ secrets.OWNER_UID }}
+        run: |
+          if [ -z "$OWNER_UID" ]; then
+            echo "::error::저장소 Secrets에 OWNER_UID가 없습니다. README의 GitHub Actions 자동 배포 참고."
+            exit 1
+          fi
+          echo "OWNER_UID=$OWNER_UID" > functions/.env.up-wishlist
+      # 범위는 npm run deploy와 같다. 넓히면 같은 프로젝트를 쓰는 Supplies를 덮어쓸 수 있다.
+      - name: 배포
+        run: npm run deploy -- --project up-wishlist --non-interactive --force

@@ -60,6 +60,44 @@ Supplies가 쓰는 기본 데이터베이스와 그 규칙은 건드리지 않�
 - 화면이 Firebase에 연결하지 못하면: Google Cloud 콘솔의 사용자 인증 정보에서 브라우저 API 키에
   HTTP 리퍼러 제한이 걸려 있는지 보고, 걸려 있으면 `up-board1216.web.app`을 추가한다.
 
+### GitHub Actions 자동 배포
+
+기본 브랜치에 합쳐지면 `.github/workflows/deploy.yml`이 빌드·에뮬레이터 E2E를 돌리고, 통과하면 `npm run deploy`와
+같은 범위로 배포한다. GitHub 저장소의 **Actions → 배포 → Run workflow**로 직접 돌릴 수도 있다. 컴퓨터 없이 폰으로 준비할 수 있다.
+
+GitHub는 키 파일 없이 Workload Identity로 구글 클라우드에 로그인한다. 한 번만 준비하면 된다:
+
+1. 폰 브라우저로 Google Cloud 콘솔(`up-wishlist`)을 열고 오른쪽 위 **Cloud Shell**을 연다. 아래를 통째로 붙여넣는다.
+
+   ```sh
+   PROJECT=up-wishlist
+   PROJECT_NUMBER=860927554139
+   REPO=yuchoi-bb/UP-Board
+   SA=upboard-deploy@$PROJECT.iam.gserviceaccount.com
+   gcloud config set project $PROJECT
+   gcloud services enable iamcredentials.googleapis.com sts.googleapis.com
+   gcloud iam service-accounts create upboard-deploy --display-name="UP-Board GitHub 배포"
+   for ROLE in firebase.admin cloudfunctions.admin run.admin iam.serviceAccountUser \
+       artifactregistry.admin secretmanager.admin serviceusage.serviceUsageConsumer; do
+     gcloud projects add-iam-policy-binding $PROJECT --member="serviceAccount:$SA" \
+       --role="roles/$ROLE" --condition=None --quiet > /dev/null
+   done
+   gcloud iam workload-identity-pools create github --location=global --display-name="GitHub"
+   gcloud iam workload-identity-pools providers create-oidc github --location=global \
+     --workload-identity-pool=github --display-name="GitHub" \
+     --issuer-uri="https://token.actions.githubusercontent.com" \
+     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
+     --attribute-condition="assertion.repository=='$REPO'"
+   gcloud iam service-accounts add-iam-policy-binding $SA --role=roles/iam.workloadIdentityUser \
+     --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$REPO"
+   ```
+
+   이 저장소(`yuchoi-bb/UP-Board`)의 워크플로만 서비스 계정 `upboard-deploy`로 로그인할 수 있다.
+2. GitHub 저장소 → **Settings → Secrets and variables → Actions → New repository secret**에서
+   이름 `OWNER_UID`, 값은 Supplies 구글 계정의 UID(`functions/.env.up-wishlist`와 같은 값)로 넣는다.
+
+배포가 실패하면 Actions 화면의 "배포" 단계 로그에 빠진 권한이 나온다. 그 역할을 위 반복문 방식으로 더 준다.
+
 ### 일정표(구글 캘린더)와 준비물(Arc)을 처음 쓸 때
 
 "일정표"는 브라우저에서 구글 캘린더를 직접 읽는다. 처음 한 번 콘솔에서:
