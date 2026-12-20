@@ -13,6 +13,7 @@ import {
   writeBatch,
   type DocumentData,
 } from 'firebase/firestore';
+import type { ArcLink } from './arc';
 import { db } from './firebase';
 
 /** 첫 화면 보드. 다른 토픽과 같은 컬렉션에 있지만 목록에는 나오지 않는다. */
@@ -42,6 +43,8 @@ export type Topic = TopicContent & {
   versionedAt: Timestamp | null;
   /** 그림을 저장할 때마다 바뀌는 값. 다른 기기에서 저장했는지 알아보는 데 쓴다. */
   sceneRev: string | null;
+  /** 이 토픽에 연결한 Supplies(Arc) 분류. 그 분류의 할 일을 준비물로 보여준다. */
+  arcLink: ArcLink | null;
 };
 
 /** 토픽의 예전 상태 한 벌. `createdAt`은 그 상태가 만들어진 시각이다. */
@@ -68,6 +71,7 @@ function toTopic(id: string, data: DocumentData): Topic {
     scene: data.scene ?? null,
     versionedAt: data.versionedAt ?? null,
     sceneRev: data.sceneRev ?? null,
+    arcLink: data.arcLink ?? null,
   };
 }
 
@@ -217,6 +221,11 @@ export function restoreVersion(topic: Topic, version: Version, sceneRev: string)
 async function pruneVersions(topicId: string): Promise<void> {
   const snapshot = await getDocs(query(versionsCol(topicId), orderBy('archivedAt', 'desc')));
   await Promise.all(snapshot.docs.slice(MAX_VERSIONS).map((d) => deleteDoc(d.ref)));
+}
+
+/** Arc 연결은 토픽 내용이 아니라 설정이라 이력에 남기지 않는다. */
+export function setArcLink(id: string, arcLink: ArcLink | null): void {
+  void updateDoc(topicRef(id), { arcLink });
 }
 
 export function trashTopic(id: string): void {

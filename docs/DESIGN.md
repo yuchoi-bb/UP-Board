@@ -46,6 +46,14 @@
   - 그 밖의 주소 → 누르면 열리는 링크 카드. 대부분의 사이트는 다른 사이트 안에 표시되는 것을 막기 때문이다.
   - 사진 → 사진 요소. 900KB 이하로 줄여 따로 저장한다.
 - "캘린더" 버튼은 로그인 계정 메일 주소로 구글 캘린더 퍼가기 화면을 넣는다. 그 브라우저에 구글 계정이 로그인돼 있어야 일정이 보인다.
+- "일정표" 버튼은 기간(시작·끝 날짜)과 시간대를 받아 구글 캘린더의 일정을 읽고, 고른 일정을 날짜 × 시간 표로 그린다(한 묶음).
+  - 종일 일정(숙소 등)은 위쪽 띠로, 시간 일정은 칸 안에 그린다. 자정을 넘는 일정(밤 비행기)은 두 날에 나눠 그린다.
+  - 표의 시간 범위는 기본 8~22시이고 일정이 실제로 시작·끝나는 시각에 맞춰 넓힌다.
+  - 칸마다 그 일정의 구글 캘린더 링크가 달린다. 일정 설명(예약 번호 등)은 그리지 않는다.
+  - 캘린더 읽기 권한은 구글 로그인 창(`calendar.readonly`)으로 받는다. 창은 따로 띄운 Firebase 인스턴스에서 열어
+    UP-Board 세션(패스키 로그인, `upboard` 클레임)을 건드리지 않는다. 토큰은 메모리에만 두고 50분 동안 다시 쓴다.
+    Supplies와 다른 구글 계정을 고르면 거부한다.
+- "준비물" 패널은 Supplies(Arc, `up-wishlist.web.app`)의 할 일을 실시간으로 보여준다. 아래 "Arc 준비물" 참고.
 - 마우스 휠은 기본이 확대·축소다. 버튼으로 이동으로 바꿀 수 있다(기기마다 저장).
 - 화면 모드: **편집**(도구 모음 있음)과 **보기**(도구 없음, 전체를 화면에 맞춤). 폰 크기에서는 보기로 연다.
 
@@ -56,6 +64,7 @@ topics/{topicId}
   title, scene(Excalidraw JSON 문자열), sceneRev, parentId, order,
   createdAt, updatedAt, updatedBy("me" | "ai"), updatedSummary, turnId, deletedAt, versionedAt
   content, links  (캔버스 전 글 편집 시절의 값. 그림이 없을 때 첫 그림의 재료로만 쓴다)
+  arcLink { major, minor | null }  (연결한 Arc 분류. 설정이라 이력에 남기지 않는다)
 topics/{topicId}/versions/{versionId}
   title, scene, content, links, author, summary, turnId, createdAt, archivedAt
 topics/{topicId}/files/{fileId}
@@ -67,6 +76,22 @@ topics/{topicId}/files/{fileId}
 
 인증 데이터(`auth/*`, `authCredentials`, `authChallenges`)는 Firestore 규칙으로 전부 막고
 Functions의 Admin SDK로만 다룬다.
+
+## Arc 준비물
+
+토픽에 Arc의 분류(대분류, 또는 대분류 › 소분류)를 연결하면 그 분류의 할 일을 준비물로 보여준다.
+Arc에서 같은 분류에 할 일을 추가하면 바로 나타난다. 홈 캔버스에는 연결하지 않는다.
+
+- 읽는 곳: 기본 데이터베이스의 `users/{uid}/wishlist_items`(본인 할 일)와 `shared_items`(Arc에서 다른 계정과
+  공유 중이고 본인이 멤버인 것). 로그인 사용자가 Supplies 계정과 같아서 Supplies 규칙만으로 읽힌다.
+  UP-Board는 공유를 만들거나 바꾸지 않는다.
+- 체크하면 Arc에도 반영된다. 쓰는 방식은 Arc 웹과 같다.
+  - 할 일 줄: `isDone`만 뒤집는다. 세부항목은 건드리지 않는다.
+  - 세부항목 줄: `subItems` 배열 전체를 `{title, done, endDate, linkedItemId}` 모양 그대로 다시 쓴다.
+  - 다른 할 일에 연결된 세부항목(`linkedItemId`)은 그 할 일의 `isDone`을 뒤집는다.
+  - 필드 이름이나 모양이 Arc 앱(`ArcItem.toFirestoreMap`)과 다르면 Arc가 다음에 읽을 때 버린다.
+- 기본 데이터베이스의 규칙은 Supplies 쪽에서 콘솔로 관리한다. 이 저장소는 배포하지 않는다.
+  테스트에서는 `e2e/supplies.rules`로 흉내 낸다.
 
 ## 로그인
 
@@ -137,7 +162,7 @@ Gemini가 토픽을 직접 고치므로, 모든 수정은 되돌릴 수 있어�
 ## 이후 후보
 
 토픽 이름을 바꾸면 상위 캔버스의 토픽 도형 글자도 따라 바꾸기, 일차별 타임라인과 지도, 구글 검색 연동 AI 답변, 구글 캘린더 내보내기,
-준비물(Supplies 앱 연결), 예산·지출 기록, 홈 요약, 전체 검색, 로그인 기록과 세션 관리, 전체 내보내기.
+Arc 준비물을 UP-Board에서 추가·수정하기, 예산·지출 기록, 홈 요약, 전체 검색, 로그인 기록과 세션 관리, 전체 내보내기.
 
 ## 시작 전 필요한 것
 
@@ -145,3 +170,4 @@ Gemini가 토픽을 직접 고치므로, 모든 수정은 되돌릴 수 있어�
 - Hosting 사이트 `up-board1216` 생성, Supplies 구글 계정의 UID 확인 (README 참고)
 - 배포용 Firebase 자격 증명 (또는 배포는 직접 수행)
 - Gemini API 키 (3단계)
+- 일정표: Google Calendar API 사용 설정, OAuth 동의 화면에 `calendar.readonly` 범위, 승인된 도메인에 `up-board1216.web.app` (README 참고)

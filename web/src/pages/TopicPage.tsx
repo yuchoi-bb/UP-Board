@@ -19,8 +19,12 @@ import {
 
 const Board = lazy(() => import('../canvas/Board'));
 const History = lazy(() => import('../canvas/History'));
+const ArcPanel = lazy(() => import('./ArcPanel'));
+const TimetablePanel = lazy(() => import('./TimetablePanel'));
 
 type Mode = 'edit' | 'view';
+/** 캔버스 오른쪽에 한 번에 하나만 띄운다. */
+type Panel = 'history' | 'arc' | 'timetable' | null;
 
 function readPref<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
   try {
@@ -49,7 +53,7 @@ export function TopicPage() {
     readPref<Mode>('upboard:mode', window.innerWidth < 720 ? 'view' : 'edit', ['edit', 'view']),
   );
   const [wheel, setWheel] = useState(() => readPref('upboard:wheel', 'zoom', ['zoom', 'pan'] as const));
-  const [showHistory, setShowHistory] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [creating, setCreating] = useState(false);
@@ -72,11 +76,13 @@ export function TopicPage() {
     }
   }, [pendingRev, topic?.sceneRev]);
 
+  // Arc에 연결된 토픽은 넓은 화면에서 준비물을 펼쳐서 연다.
   useEffect(() => {
-    setShowHistory(false);
+    setPanel(topic?.arcLink && window.innerWidth >= 720 ? 'arc' : null);
     setRenaming(false);
     setCreating(false);
-  }, [id]);
+    // 토픽이 바뀔 때만 정한다. 연결을 바꿀 때마다 패널이 열리고 닫히면 안 된다.
+  }, [id, loaded]);
 
   if (!loaded || (!topic && id === HOME_ID)) return <p className="splash">불러오는 중…</p>;
   if (!topic) return <p className="empty">없는 토픽입니다.</p>;
@@ -85,6 +91,8 @@ export function TopicPage() {
   const path = isHome ? [] : pathTo(topics, topic.id);
   const parent = path.length > 1 ? path[path.length - 2] : null;
   const editable = mode === 'edit' && !topic.deletedAt;
+
+  const togglePanel = (next: Exclude<Panel, null>) => setPanel(panel === next ? null : next);
 
   const changeMode = (next: Mode) => {
     setMode(next);
@@ -191,6 +199,9 @@ export function TopicPage() {
               <button type="button" onClick={addCalendar}>
                 캘린더
               </button>
+              <button type="button" aria-pressed={panel === 'timetable'} onClick={() => togglePanel('timetable')}>
+                일정표
+              </button>
               <button type="button" onClick={toggleWheel} title="마우스 휠 동작 바꾸기">
                 {wheel === 'zoom' ? '휠: 확대' : '휠: 이동'}
               </button>
@@ -204,7 +215,12 @@ export function TopicPage() {
               보기
             </button>
           </div>
-          <button type="button" aria-pressed={showHistory} onClick={() => setShowHistory(!showHistory)}>
+          {!isHome && (
+            <button type="button" aria-pressed={panel === 'arc'} onClick={() => togglePanel('arc')}>
+              준비물
+            </button>
+          )}
+          <button type="button" aria-pressed={panel === 'history'} onClick={() => togglePanel('history')}>
             이력
           </button>
           {!isHome && !topic.deletedAt && (
@@ -261,12 +277,22 @@ export function TopicPage() {
             editable={editable}
             wheelZoom={wheel === 'zoom'}
           />
-          {showHistory && (
+          {panel === 'history' && (
             <History
               topic={topic}
               topics={topics}
               onRestore={(version) => void restore(version)}
-              onClose={() => setShowHistory(false)}
+              onClose={() => setPanel(null)}
+            />
+          )}
+          {panel === 'arc' && !isHome && <ArcPanel topic={topic} onClose={() => setPanel(null)} />}
+          {panel === 'timetable' && editable && (
+            <TimetablePanel
+              onDraw={(input) => {
+                boardRef.current?.insertTimetable(input);
+                setPanel(null);
+              }}
+              onClose={() => setPanel(null)}
             />
           )}
         </Suspense>

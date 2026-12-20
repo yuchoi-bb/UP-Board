@@ -60,6 +60,18 @@ Supplies가 쓰는 기본 데이터베이스와 그 규칙은 건드리지 않�
 - 화면이 Firebase에 연결하지 못하면: Google Cloud 콘솔의 사용자 인증 정보에서 브라우저 API 키에
   HTTP 리퍼러 제한이 걸려 있는지 보고, 걸려 있으면 `up-board1216.web.app`을 추가한다.
 
+### 일정표(구글 캘린더)와 준비물(Arc)을 처음 쓸 때
+
+"일정표"는 브라우저에서 구글 캘린더를 직접 읽는다. 처음 한 번 콘솔에서:
+
+1. Google Cloud 콘솔(`up-wishlist`) → **API 및 서비스 → 라이브러리**에서 **Google Calendar API**를 사용 설정한다.
+2. **OAuth 동의 화면 → 데이터 액세스(범위)**에 `.../auth/calendar.readonly`를 추가한다.
+   앱이 "테스트" 상태면 **테스트 사용자**에 Supplies 구글 계정이 있어야 한다. (Arc의 Google Tasks와 같은 방식)
+3. Firebase 콘솔 → **Authentication → 설정 → 승인된 도메인**에 `up-board1216.web.app`이 있는지 확인한다.
+
+"준비물"은 Supplies(Arc)의 기본 데이터베이스를 같은 계정으로 읽고 쓴다. 기본 데이터베이스 규칙이
+`users/{uid}/...`를 그 계정에 열어 두고 있어야 한다(Arc가 이미 그렇게 쓰고 있다). 이 저장소는 그 규칙을 배포하지 않는다.
+
 ### 도메인을 바꿀 때
 
 패스키는 도메인에 묶인다. 커스텀 도메인으로 옮기려면 `functions/.env.up-wishlist`에 `RP_ID=새도메인`을 넣고 다시 배포한 뒤,

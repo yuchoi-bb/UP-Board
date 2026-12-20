@@ -49,4 +49,9 @@ env -u HTTPS_PROXY -u https_proxy -u GLOBAL_AGENT_HTTPS_PROXY npx firebase emula
 - 표 붙여넣기는 Excalidraw보다 먼저 가로챈다(`Board.tsx`). 엑셀은 표와 함께 그림도 클립보드에 넣어서,
   Excalidraw에 맡기면 표가 그림으로 붙는다.
 - 토픽 삭제는 `deletedAt`만 찍는다. 문서를 실제로 지우는 건 휴지통의 "영구 삭제"뿐이다.
+- Arc(Supplies) 할 일에 쓰는 코드는 `web/src/arc.ts`만 거친다. 필드 이름·모양을 Arc 앱과 똑같이 지킨다
+  (`isDone`, `subItems[{title, done, endDate, linkedItemId}]`). 다르면 Arc가 그 값을 버린다.
+  기본 데이터베이스 규칙은 이 저장소에 없다(`e2e/supplies.rules`는 테스트용 흉내).
+- 구글 API 권한(캘린더)은 `googleAccessToken`의 별도 Firebase 인스턴스로만 받는다. 기본 `auth`에 구글 로그인을 하면
+  `upboard` 클레임이 사라진다.
 - Gemini API 키 같은 비밀값은 Functions secret으로만 둔다. 저장소와 브라우저 번들에 넣지 않는다.

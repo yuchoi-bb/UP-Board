@@ -24,6 +24,7 @@ import {
   type Point,
 } from './elements';
 import { loadFiles, uploadMissingFiles } from './files';
+import { timetableElements, type TimetableInput } from './timetable';
 import { embedSize, isPlainCalendarUrl, parseUrl } from './urls';
 
 /** Firestore 문서 한도(1MiB) 안에 들어가도록 그림 크기를 제한한다. */
@@ -36,6 +37,7 @@ export type BoardHandle = {
   discard: () => void;
   insertTopic: (id: string, title: string) => void;
   insertEmbed: (url: string) => void;
+  insertTimetable: (input: TimetableInput) => void;
 };
 
 type Props = {
@@ -342,6 +344,12 @@ const Board = forwardRef<BoardHandle, Props>(function Board({ topic, topics, edi
       insertEmbed: (url) => {
         const parsed = parseUrl(url);
         if (parsed) insert(embedElements(parsed, anchor()));
+      },
+      insertTimetable: (input) => {
+        const elements = timetableElements(input, anchor());
+        insert(elements);
+        // 표가 크므로 넣은 뒤 표 전체가 화면에 들어오게 맞춘다.
+        apiRef.current?.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.9, animate: true });
       },
     }),
     [anchor, insert, save],

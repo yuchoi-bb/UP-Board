@@ -2,7 +2,7 @@
 // 준비: `npm --prefix web run build:emulator` 후 `npm run emulators`를 띄워 둔다.
 // 최초 설정부터 다시 하기 위해 시작할 때 에뮬레이터 데이터를 전부 지운다.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 // 전역에 설치된 Playwright도 찾을 수 있도록 require로 불러온다.
@@ -22,6 +22,18 @@ await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/${D
   method: 'DELETE',
 });
 await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE' });
+
+// Supplies(Arc)가 쓰는 기본 데이터베이스. 규칙은 테스트용 흉내(e2e/supplies.rules)를 올린다.
+const SUPPLIES = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`;
+await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+const rulesPut = await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}:securityRules`, {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    rules: { files: [{ content: readFileSync(new URL('./supplies.rules', import.meta.url), 'utf8') }] },
+  }),
+});
+assert.equal(rulesPut.status, 200);
 
 // Supplies 앱에 구글로 가입해 둔 계정 역할. UP-Board는 이 계정으로 로그인한다.
 const createOwner = () =>
@@ -293,6 +305,142 @@ await shot('05-view-mode');
 await page.getByRole('button', { name: '편집', exact: true }).click();
 await page.locator('.App-toolbar').waitFor();
 step('보기 모드는 도구 없이 전체를 보여준다');
+
+// ---------- 일정표 (구글 캘린더) ----------
+
+// 구글 캘린더 응답은 가짜로 돌려준다. 에뮬레이터에서는 구글 로그인 창 없이 토큰을 받은 셈 친다.
+let calendarQuery = null;
+await page.route('https://www.googleapis.com/calendar/v3/**', (route) => {
+  calendarQuery = new URL(route.request().url()).searchParams;
+  route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      items: [
+        {
+          id: 'stay',
+          summary: '호텔 A',
+          htmlLink: 'https://calendar.google.com/event?eid=stay',
+          start: { date: '2030-03-01' },
+          end: { date: '2030-03-03' },
+        },
+        {
+          id: 'out',
+          summary: '가는 비행기',
+          start: { dateTime: '2030-03-01T09:00:00+09:00' },
+          end: { dateTime: '2030-03-01T11:30:00+09:00' },
+        },
+        {
+          id: 'night',
+          summary: '야간 열차',
+          start: { dateTime: '2030-03-02T22:00:00+09:00' },
+          end: { dateTime: '2030-03-03T06:00:00+09:00' },
+        },
+        { id: 'noise', summary: '정기 회의', start: { dateTime: '2030-03-02T10:00:00+09:00' }, end: { dateTime: '2030-03-02T11:00:00+09:00' } },
+        { id: 'later', summary: '범위 밖', start: { dateTime: '2030-03-09T10:00:00+09:00' }, end: { dateTime: '2030-03-09T11:00:00+09:00' } },
+      ],
+    }),
+  });
+});
+await page.getByRole('button', { name: '일정표' }).click();
+await page.getByLabel('시작 날짜').fill('2030-03-01');
+await page.getByLabel('끝 날짜').fill('2030-03-03');
+await page.getByLabel('시간대').fill('Asia/Seoul');
+await page.getByRole('button', { name: '캘린더에서 불러오기' }).click();
+await page.locator('.timetable-events li').first().waitFor();
+assert.equal(calendarQuery.get('singleEvents'), 'true');
+assert.equal(await page.locator('.timetable-events li').count(), 4, '범위 밖 일정은 목록에 없다');
+await page.locator('.timetable-events li', { hasText: '정기 회의' }).getByRole('checkbox').uncheck();
+await shot('11-timetable-panel');
+await page.getByRole('button', { name: '캔버스에 그리기' }).click();
+const timetableScene = await waitFor(async () => {
+  const elements = await sceneOf(osakaId);
+  return elements?.some((e) => e.type === 'text' && e.text.includes('가는 비행기')) ? elements : null;
+}, '일정표 저장');
+const texts = timetableScene.filter((e) => e.type === 'text' && !e.isDeleted).map((e) => e.text.replace(/\n/g, ' '));
+assert.ok(texts.some((t) => t.includes('09:00–11:30') && t.includes('가는 비행기')));
+assert.ok(texts.some((t) => t.includes('22:00 →') && t.includes('야간 열차')), '자정을 넘는 일정의 첫날');
+assert.ok(texts.some((t) => t.includes('→ 06:00') && t.includes('야간 열차')), '자정을 넘는 일정의 다음 날');
+assert.ok(texts.some((t) => t.includes('3/1 (금)')));
+assert.ok(!texts.some((t) => t.includes('정기 회의')), '고르지 않은 일정은 그리지 않는다');
+const stayBar = timetableScene.find((e) => e.type === 'rectangle' && e.link === 'https://calendar.google.com/event?eid=stay');
+assert.ok(stayBar, '종일 일정은 캘린더 링크가 달린 띠');
+const dayHeader = timetableScene.find((e) => e.type === 'rectangle' && timetableScene.some((t) => t.containerId === e.id && t.text === '3/1 (금)'));
+assert.ok(stayBar.width > dayHeader.width * 1.9 && stayBar.width < dayHeader.width * 2, '2박 숙소는 두 칸에 걸친다');
+assert.equal(new Set(timetableScene.filter((e) => e.groupIds.length && stayBar.groupIds.includes(e.groupIds[0])).map((e) => e.groupIds[0])).size, 1);
+await page.waitForTimeout(600);
+await shot('12-timetable');
+await page.unroute('https://www.googleapis.com/calendar/v3/**');
+step('일정표: 구글 캘린더의 기간 일정을 골라 날짜 × 시간 표로 그린다 (종일 띠, 자정 넘는 일정 나눔)');
+
+// ---------- Arc 준비물 ----------
+
+const fsValue = (value) => {
+  if (value === null) return { nullValue: null };
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (typeof value === 'number') return { integerValue: String(value) };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(fsValue) } };
+  if (typeof value === 'object') return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fsValue(v)])) } };
+  return { stringValue: value };
+};
+const putArcItem = (id, item) =>
+  fetch(`${SUPPLIES}/users/${OWNER_UID}/wishlist_items/${id}`, {
+    method: 'PATCH',
+    headers: { ...ADMIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(item).map(([k, v]) => [k, fsValue(v)])) }),
+  }).then((response) => assert.equal(response.status, 200));
+const readArcItem = async (id) => (await (await fetch(`${SUPPLIES}/users/${OWNER_UID}/wishlist_items/${id}`, { headers: ADMIN })).json()).fields;
+const arcItem = (title, major, minor, subItems = [], extra = {}) => ({
+  title,
+  memo: null,
+  subItems: subItems.map((t) => ({ title: t, done: false, endDate: null, linkedItemId: null })),
+  majorCategory: major,
+  minorCategory: minor,
+  startedAt: 0,
+  endDate: null,
+  isDone: false,
+  priority: 2,
+  position: 0,
+  ownerUid: '',
+  members: [],
+  ...extra,
+});
+await putArcItem('bag', arcItem('짐 싸기', '여행', '오사카', ['여권', '충전기', '우산']));
+await putArcItem('money', arcItem('환전', '여행', '오사카'));
+await putArcItem('other', arcItem('다른 여행 준비', '여행', '제주'));
+await putArcItem('work', arcItem('보고서', '업무', null));
+
+await page.getByRole('button', { name: '준비물' }).click();
+await page.getByLabel('대분류').selectOption('여행');
+await page.getByLabel('소분류').selectOption('오사카');
+await page.getByRole('button', { name: '연결 (2개)' }).click();
+await waitFor(async () => (await readTopic(osakaId)).fields.arcLink?.mapValue?.fields?.minor?.stringValue === '오사카', '연결 저장');
+const panel = page.getByRole('complementary', { name: '준비물' });
+await panel.getByText('충전기').waitFor();
+assert.equal(await panel.getByText('다른 여행 준비').count(), 0);
+assert.equal(await panel.getByText('보고서').count(), 0);
+await panel.getByRole('heading', { name: '준비물 0/4' }).waitFor();
+step('Arc 분류를 토픽에 연결하면 그 분류의 할 일만 준비물로 보인다');
+
+await panel.locator('li', { hasText: '충전기' }).last().getByRole('checkbox').click();
+await waitFor(async () => (await readArcItem('bag')).subItems.arrayValue.values[1].mapValue.fields.done.booleanValue === true, '세부항목 체크 저장');
+const bag = await readArcItem('bag');
+assert.deepEqual(Object.keys(bag.subItems.arrayValue.values[1].mapValue.fields).sort(), ['done', 'endDate', 'linkedItemId', 'title']);
+assert.equal(bag.subItems.arrayValue.values[0].mapValue.fields.done.booleanValue, false);
+assert.equal(bag.isDone.booleanValue, false);
+await panel.locator('li', { hasText: '환전' }).getByRole('checkbox').click();
+await waitFor(async () => (await readArcItem('money')).isDone.booleanValue === true, '할 일 체크 저장');
+await panel.getByRole('heading', { name: '준비물 2/4' }).waitFor();
+step('준비물을 체크하면 Arc 데이터에 Arc와 같은 모양으로 저장된다');
+
+await putArcItem('adapter', arcItem('멀티 어댑터 사기', '여행', '오사카'));
+await panel.getByText('멀티 어댑터 사기').waitFor();
+step('Arc에서 같은 분류에 할 일을 추가하면 바로 나타난다');
+
+await page.reload();
+await waitCanvas();
+await page.getByRole('complementary', { name: '준비물' }).getByText('멀티 어댑터 사기').waitFor();
+await shot('13-arc-panel');
+step('Arc에 연결된 토픽은 준비물을 펼친 채로 열린다');
 
 // 이름 바꾸기
 await page.locator('.crumb-title').click();
